@@ -138,7 +138,7 @@ Sideboard
 ]]
 
 -- Bump this whenever the scripts change, so it's obvious which version TTS runs.
-SCRIPT_VERSION = "3.00 (TTS 2.0: import box reads pasted text, life number drawn above its outline, text boxes report on Enter)"
+SCRIPT_VERSION = "3.01 (TTS 2.0: import box takes text again - its no-limit setting became a zero-character limit)"
 
 function onLoad(saved)
   GameLog.setup()

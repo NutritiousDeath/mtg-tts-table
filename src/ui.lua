@@ -55,7 +55,7 @@ local function importPanel()
                 onValueChanged="ui_deckText"
                 onEndEdit="ui_deckText"
                 lineType="MultiLineNewline"
-                characterLimit="0"
+                characterLimit="30000"
                 fontSize="14"
                 preferredHeight="340"
                 placeholder="Commander&#10;1 Atraxa, Praetors' Voice&#10;&#10;Deck&#10;1 Sol Ring&#10;..." />
