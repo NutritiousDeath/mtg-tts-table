@@ -665,7 +665,8 @@ function trk_noop() end
 local function button(tile, params, x, z)
   local k = tile.getScale().x
   params.function_owner = Global
-  params.position = { x / k, BUTTON_Y, z / k }
+  params.position = { x / k, BUTTON_Y + (params._lift or 0), z / k }
+  params._lift = nil
   params.rotation = { 0, 0, 0 }
   params.scale = { 1 / k, 1, 1 / k }
   params.font_color = params.font_color or INK
@@ -688,8 +689,10 @@ local function outlined(tile, label, x, z, fontSize, fontColor, click, tip, w, h
     button(tile, { label = label, click_function = "trk_noop", width = 0, height = 0,
       font_size = fontSize, font_color = BLACK, color = INVISIBLE }, x + o[1] * d, z + o[2] * d)
   end
+  -- The real number sits a little above its outline copies. Since TTS 2.0 buttons at the same height don't
+  -- always draw in the order they were made, and the black copies could cover it (life showed black).
   button(tile, { label = label, click_function = click, tooltip = tip, width = w, height = h,
-    font_size = fontSize, font_color = fontColor, color = INVISIBLE, hover_color = HOVER }, x, z)
+    font_size = fontSize, font_color = fontColor, color = INVISIBLE, hover_color = HOVER, _lift = 0.03 }, x, z)
 end
 
 -- Redraw one seat's tile from its current values.

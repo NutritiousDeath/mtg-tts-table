@@ -9409,6 +9409,11 @@ function ui_effNumOk(player, seat)
     return
   end
   local n = tonumber(numTyped[player.color] or numTyped[seat] or "")
+  if n == nil then
+    -- TTS 2.0: read the box itself if no change was reported (a paste, or OK clicked mid-edit).
+    local ok, v = pcall(function() return UI.getAttribute("effNumIn_" .. seat, "text") end)
+    n = ok and tonumber(v or "") or nil
+  end
   if n == nil or n < 0 then
     broadcastToColor("Type a number first.", player.color, INFO)
     return
@@ -9434,7 +9439,7 @@ function Effects.xml()
     <Text id="effTitle_%s" fontSize="17" fontStyle="Bold" color="#5AF0FF" alignment="MiddleLeft" preferredHeight="24">-</Text>
     <Text id="effText_%s" fontSize="13" color="#E6F1FF" alignment="UpperLeft" preferredHeight="124">-</Text>
     <HorizontalLayout id="effNum_%s" active="false" spacing="8" preferredHeight="38" childForceExpandWidth="false" childAlignment="MiddleLeft">
-      <InputField id="effNumIn_%s" characterValidation="Integer" onValueChanged="ui_effNumText" preferredWidth="120" fontSize="18" placeholder="X" />
+      <InputField id="effNumIn_%s" characterValidation="Integer" onValueChanged="ui_effNumText" onEndEdit="ui_effNumText" preferredWidth="120" fontSize="18" placeholder="X" />
       <Button onClick="ui_effNumOk(%s)" preferredWidth="96" color="#00B3A4" textColor="#06130B" fontStyle="Bold">OK</Button>
     </HorizontalLayout>
     <HorizontalLayout spacing="8" preferredHeight="40" childForceExpandWidth="false" childAlignment="MiddleLeft">

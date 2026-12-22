@@ -28,7 +28,7 @@ function BugReport.xml()
   <VerticalLayout padding="14 14 12 12" spacing="8" childForceExpandHeight="false">
     <Text fontSize="17" fontStyle="Bold" color="#FF8A8A" preferredHeight="24">REPORT A BUG</Text>
     <Text fontSize="13" color="#C8D2E6" preferredHeight="34" alignment="UpperLeft">What happened, and which card? It goes straight to the table's maker with the logs.</Text>
-    <InputField id="bugText_%s" onValueChanged="ui_bugText" lineType="MultiLineNewline" characterLimit="1500"
+    <InputField id="bugText_%s" onValueChanged="ui_bugText" onEndEdit="ui_bugText" lineType="MultiLineNewline" characterLimit="1500"
                 preferredHeight="120" fontSize="14" placeholder="e.g. Notion Thief took my teammate's draw..."></InputField>
     <Toggle id="bugLogs_%s" onValueChanged="ui_bugLogs" isOn="true" textColor="#E6F1FF" fontSize="14" preferredHeight="24">Attach the game's logs (errors, by-hand list, recent game log)</Toggle>
     <Toggle id="bugSteam_%s" onValueChanged="ui_bugSteam" isOn="false" textColor="#E6F1FF" fontSize="14" preferredHeight="24">Include my Steam name (so they can ask you about it)</Toggle>

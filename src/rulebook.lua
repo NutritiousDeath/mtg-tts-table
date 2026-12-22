@@ -568,7 +568,7 @@ function Rulebook.xml()
       <Text fontSize="20" fontStyle="Bold" color="#5AF0FF" preferredHeight="34" alignment="MiddleCenter">COMMANDER</Text>
       ]] .. table.concat(chs, "\n      ") .. [[
 
-      <InputField id="rbSearch_%s" onValueChanged="ui_rulesSearchText" preferredHeight="34" fontSize="14" placeholder="Search a keyword..." />
+      <InputField id="rbSearch_%s" onValueChanged="ui_rulesSearchText" onEndEdit="ui_rulesSearchText" preferredHeight="34" fontSize="14" placeholder="Search a keyword..." />
       <HorizontalLayout spacing="6" preferredHeight="34">
         <Button onClick="ui_rulesFind" color="#00B3A4" textColor="#06130B" fontStyle="Bold">FIND</Button>
         <Button onClick="ui_rulesClose" color="#2A3346">CLOSE</Button>

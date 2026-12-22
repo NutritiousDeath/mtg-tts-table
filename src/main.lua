@@ -138,7 +138,7 @@ Sideboard
 ]]
 
 -- Bump this whenever the scripts change, so it's obvious which version TTS runs.
-SCRIPT_VERSION = "2.99 (Skybreen labels the top cards instead of pulling them out, Preordain scries first, Furnace Layer picks at random, Ancient Copper Dragon)"
+SCRIPT_VERSION = "3.00 (TTS 2.0: import box reads pasted text, life number drawn above its outline, text boxes report on Enter)"
 
 function onLoad(saved)
   GameLog.setup()

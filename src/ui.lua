@@ -51,7 +51,9 @@ local function importPanel()
   <VerticalLayout padding="16 16 16 16" spacing="10" childForceExpandHeight="false">
     <Text id="importTitle" fontSize="22" fontStyle="Bold" alignment="MiddleLeft" preferredHeight="32">Import Commander Deck</Text>
     <Text fontSize="13" alignment="MiddleLeft" preferredHeight="36" color="#8B98A9">Paste an Archidekt or Moxfield deck link, or a decklist. Import puts it at YOUR seat. (Or type in chat: !import followed by your deck link.)</Text>
-    <InputField onValueChanged="ui_deckText"
+    <InputField id="deckPaste"
+                onValueChanged="ui_deckText"
+                onEndEdit="ui_deckText"
                 lineType="MultiLineNewline"
                 characterLimit="0"
                 fontSize="14"
@@ -214,7 +216,9 @@ function ui_toggleImport(player)
 end
 
 function ui_deckText(player, value)
-  pastedText[player.color] = value
+  if type(value) == "string" then
+    pastedText[player.color] = value
+  end
 end
 
 function ui_importDeck(player)
@@ -222,8 +226,32 @@ function ui_importDeck(player)
   if not seated(color) then
     return
   end
-  closeImport(color)
-  TableUI.importFor(color, pastedText[color], color)
+  -- TTS 2.0: a paste doesn't always report the text as it changes. Clicking Import ends the edit, which
+  -- reports it (onEndEdit), possibly just after this click: wait a moment, then also read the box itself.
+  Wait.time(function()
+    local text = pastedText[color]
+    if text == nil or text:match("^%s*$") then
+      for _, read in ipairs({
+        function() return UI.getAttribute("deckPaste", "text") end,
+        function() return UI.getValue("deckPaste") end,
+      }) do
+        local ok, v = pcall(read)
+        if ok and type(v) == "string" and not v:match("^%s*$") then
+          text = v
+          break
+        end
+      end
+    end
+    if text == nil or text:match("^%s*$") then
+      broadcastToColor("The import box came through empty. Click in the box after pasting (or press Enter) and"
+        .. " click Import again, or type in chat: !import followed by your deck link.", color, { 1, 0.6, 0.2 })
+      return
+    end
+    closeImport(color)
+    pastedText[color] = nil
+    pcall(function() UI.setAttribute("deckPaste", "text", "") end)
+    TableUI.importFor(color, text, color)
+  end, 0.3)
 end
 
 -- Import a deck list or an Archidekt / Moxfield link to a seat; messages go
