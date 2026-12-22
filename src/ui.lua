@@ -47,7 +47,7 @@ local function importPanel()
        width="560" height="520"
        color="#0D1117F2"
        outline="#00B3A4" outlineSize="2 2"
-       allowDragging="true" returnToOriginalPositionWhenReleased="false">
+       allowDragging="false" returnToOriginalPositionWhenReleased="false">
   <VerticalLayout padding="16 16 16 16" spacing="10" childForceExpandHeight="false">
     <Text id="importTitle" fontSize="22" fontStyle="Bold" alignment="MiddleLeft" preferredHeight="32">Import Commander Deck</Text>
     <Text fontSize="13" alignment="MiddleLeft" preferredHeight="36" color="#8B98A9">Paste an Archidekt or Moxfield deck link, or a decklist. Import puts it at YOUR seat. (Or type in chat: !import followed by your deck link.)</Text>
@@ -81,6 +81,15 @@ function TableUI.build()
       xml = xml:gsub('<Button id="' .. id .. '"', '<Button id="' .. id .. '" active="' .. on .. '"', 1)
     end
   end
+  -- A MOVE tab on top of each panel that has a text box. Those panels don't drag (since TTS 2.0 typing or
+  -- pasting in the box dragged the whole panel): MOVE lets it drag until DONE.
+  xml = xml:gsub('(<Panel id="([^"]+)"[^>]*>)', function(tag, id)
+    if id == "importPanel" or id:match("^effAsk_") or id:match("^libsearch_") or id:match("^rulebook_") or id:match("^tokens_") then
+      return tag .. ('\n  <Button id="%s_mv" onClick="ui_panelMove(%s)" rectAlignment="UpperCenter" offsetXY="0 24" width="110" height="22"'
+        .. ' fontSize="12" fontStyle="Bold" color="#1B2333" textColor="#5AF0FF" tooltip="Click, drag the panel, then click DONE">MOVE</Button>'):format(id, id)
+    end
+    return tag
+  end)
   -- Remember every element that's shown to one seat only (see
   -- TableUI.refreshVisibility).
   TableUI.privateIds = {}
@@ -212,6 +221,24 @@ function ui_toggleImport(player)
     closeImport(player.color)
   else
     TableUI.openImport(player.color)
+  end
+end
+
+-- MOVE / DONE on a text-box panel: dragging on only while moving it.
+local moving = {}
+function ui_panelMove(player, id)
+  if type(id) ~= "string" or id == "" then
+    return
+  end
+  moving[id] = not moving[id]
+  local on = moving[id]
+  pcall(function()
+    UI.setAttribute(id, "allowDragging", on and "true" or "false")
+    UI.setValue(id .. "_mv", on and "DONE" or "MOVE")
+    UI.setAttribute(id .. "_mv", "textColor", on and "#FFB347" or "#5AF0FF")
+  end)
+  if on then
+    broadcastToColor("Drag the panel by its edge or background, then click DONE.", player.color, { 0.55, 0.9, 1 })
   end
 end
 

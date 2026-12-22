@@ -38,7 +38,7 @@ function Tokens.xml()
     end
     table.insert(parts, ([[
 <Panel id="tokens_%s" visibility="%s" active="false" rectAlignment="UpperLeft" offsetXY="20 -220" width="1260" height="156"
-       color="#0B0F17F2" outline="#5AF0FF" outlineSize="2 2" allowDragging="true" returnToOriginalPositionWhenReleased="false">
+       color="#0B0F17F2" outline="#5AF0FF" outlineSize="2 2" allowDragging="false" returnToOriginalPositionWhenReleased="false">
   <VerticalLayout padding="12 12 12 12" spacing="8" childForceExpandHeight="false">
     <HorizontalLayout preferredHeight="26" childForceExpandWidth="false">
       <Text fontSize="15" fontStyle="Bold" color="#5AF0FF" alignment="MiddleLeft" flexibleWidth="1">TOKENS</Text>

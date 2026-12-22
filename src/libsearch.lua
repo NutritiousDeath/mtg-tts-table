@@ -73,7 +73,7 @@ function LibSearch.xml()
     end
     table.insert(parts, ([[
 <Panel id="libsearch_%s" visibility="%s" active="false" rectAlignment="UpperCenter" offsetXY="0 -60" width="1260" height="160"
-       color="#0B0F17F5" outline="#5AF0FF" outlineSize="2 2" allowDragging="true" returnToOriginalPositionWhenReleased="false">
+       color="#0B0F17F5" outline="#5AF0FF" outlineSize="2 2" allowDragging="false" returnToOriginalPositionWhenReleased="false">
   <VerticalLayout padding="12 12 12 12" spacing="8" childForceExpandHeight="false">
     <HorizontalLayout preferredHeight="26" childForceExpandWidth="false">
       <Text id="lsTitle_%s" fontSize="15" fontStyle="Bold" color="#5AF0FF" alignment="MiddleLeft" flexibleWidth="1">SEARCH LIBRARY</Text>

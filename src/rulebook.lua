@@ -562,7 +562,7 @@ function Rulebook.xml()
     end
     table.insert(parts, ([[
 <Panel id="rulebook_%s" visibility="%s" active="false" width="880" height="660" color="#0B0F17F7" outline="#5AF0FF" outlineSize="2 2"
-       allowDragging="true" returnToOriginalPositionWhenReleased="false">
+       allowDragging="false" returnToOriginalPositionWhenReleased="false">
   <HorizontalLayout padding="14 14 14 14" spacing="14" childForceExpandWidth="false">
     <VerticalLayout preferredWidth="220" spacing="5" childForceExpandHeight="false">
       <Text fontSize="20" fontStyle="Bold" color="#5AF0FF" preferredHeight="34" alignment="MiddleCenter">COMMANDER</Text>

@@ -138,7 +138,7 @@ Sideboard
 ]]
 
 -- Bump this whenever the scripts change, so it's obvious which version TTS runs.
-SCRIPT_VERSION = "3.01 (TTS 2.0: import box takes text again - its no-limit setting became a zero-character limit)"
+SCRIPT_VERSION = "3.03 (TTS 2.0: MOVE tab on text-box panels; they no longer drag while typing or pasting; import box takes text)"
 
 function onLoad(saved)
   GameLog.setup()
