@@ -35,6 +35,11 @@ Counters = {}
 -- Destiny); bs: how far it has levelled (1 Spirit, 2 Warrior, 3 Avatar); bk = 1: Avatar (flying, first strike).
 local KINDS = { "plus", "minus", "loyalty", "other", "tp", "tt", "pc", "tc", "bp", "bt", "bs", "bk" }
 
+-- Counters that give their keyword (CR 122.1b): kept as named counters.
+Counters.KEYWORDS = { ["deathtouch"] = true, ["flying"] = true, ["first strike"] = true, ["double strike"] = true, ["haste"] = true,
+  ["hexproof"] = true, ["indestructible"] = true, ["lifelink"] = true, ["menace"] = true, ["reach"] = true, ["trample"] = true,
+  ["vigilance"] = true }
+
 -- The counter kind for the name on the card ("+1/+1", "+1/+0", "loyalty", "quest"...).
 function Counters.kindOf(label)
   local l = tostring(label or "")
@@ -766,6 +771,10 @@ function Counters.hasTempKeyword(obj, kw)
   if (kw == "flying" or kw == "first strike") and obj and obj.memo and obj.memo:find("bk=1", 1, true) then
     return true
   end
+  -- A keyword counter (deathtouch, flying...).
+  if obj and Counters.KEYWORDS[kw:lower()] and (Counters.named(obj)[kw:lower()] or 0) > 0 then
+    return true
+  end
   local t = GameState.data and GameState.data.tempKeywords
   return t ~= nil and t[obj.getGUID()] ~= nil and t[obj.getGUID()][kw:lower()] == true
 end
@@ -821,6 +830,7 @@ function Counters.clear(obj)
     return
   end
   obj.memo = ""
+  Counters.clearNamed(obj)
   obj.clearButtons()
   if Library and Library.decorateRevealed then Library.decorateRevealed(obj) end
   Counters.decorate(obj)
@@ -1008,6 +1018,7 @@ function Counters.setup(obj)
   end
   if region == "hand" and Effects and Effects.suspendInfo and Effects.suspendInfo(obj) then
     obj.addContextMenuItem("Suspend (pay cost, exile with time counters)", function(playerColor)
+      if Guard.blocks(obj, playerColor) then return end
       Effects.suspend(obj, (Zones.locationOf(obj) or {}).seat or playerColor)
     end)
   end
@@ -1015,6 +1026,7 @@ function Counters.setup(obj)
   -- effects (Mindwrack Liege, Elvish Piper...): this puts it there without casting.
   if region == "hand" then
     obj.addContextMenuItem("Put onto battlefield (not cast)", function(playerColor)
+      if Guard.blocks(obj, playerColor) then return end
       local loc = Zones.locationOf(obj)
       local seat = (Zones.handOwner and Zones.handOwner(obj)) or (loc and loc.seat) or playerColor
       local tl = tostring(cardData(obj).typeLine or "")
@@ -1038,6 +1050,7 @@ function Counters.setup(obj)
     end
     if key and (key == "w" or key == "u" or key == "b" or key == "r" or key == "g" or key == "c") then
       obj.addContextMenuItem("Exile for {" .. key:upper() .. "} mana", function(playerColor)
+        if Guard.blocks(obj, playerColor) then return end
         local loc = Zones.locationOf(obj)
         local seat = loc and loc.seat or playerColor
         local nm = obj.getName()
@@ -1065,7 +1078,7 @@ end
 
 local PANEL_ROWS = {
   { "plus", "+1/+1" }, { "minus", "-1/-1" }, { "pc", "+1/+0" }, { "tc", "+0/+1" },
-  { "loyalty", "Loyalty" }, { "other", "Other" },
+  { "deathtouch", "Deathtouch" }, { "loyalty", "Loyalty" }, { "other", "Other" },
 }
 local panelTarget = {}   -- [seat] = guid of the card the panel is working on
 
@@ -1088,7 +1101,7 @@ function Counters.refreshPanel(color)
   local c = Counters.get(obj)
   UI.setValue("cpTitle_" .. color, tostring(obj.getName()):sub(1, 30))
   for _, r in ipairs(PANEL_ROWS) do
-    UI.setValue("cpVal_" .. color .. "_" .. r[1], tostring(c[r[1]] or 0))
+    UI.setValue("cpVal_" .. color .. "_" .. r[1], tostring(c[r[1]] or Counters.named(obj)[r[1]] or 0))
   end
   UI.setValue("cpGoad_" .. color, Counters.goadedBy(obj) and "UN-GOAD" or "GOAD")
   UI.setValue("cpUntap_" .. color, (Actions and Actions.skipsUntap and Actions.skipsUntap(obj)) and "UNTAP NORMALLY" or "SKIP NEXT UNTAP")
@@ -1121,7 +1134,11 @@ function ui_cardPanel(player, arg)
   end
   local kind, dir = what:match("^(%a+)_(%a+)$")
   if kind and (dir == "add" or dir == "sub") then
-    Counters.change(obj, kind, dir == "add" and 1 or -1, color)
+    if Counters.KEYWORDS[kind] then
+      Counters.addNamed(obj, kind, dir == "add" and 1 or -1, color)
+    else
+      Counters.change(obj, kind, dir == "add" and 1 or -1, color)
+    end
   elseif what == "clear" then
     Counters.clear(obj)
   elseif what == "goad" then
@@ -1163,7 +1180,7 @@ function Counters.xml()
     </HorizontalLayout>]]):format(r[2], c, r[1], c, r[1], c, r[1]))
     end
     table.insert(parts, ([[
-<Panel id="cardPanel_%s" visibility="%s" active="false" rectAlignment="MiddleRight" offsetXY="-30 40" width="280" height="430"
+<Panel id="cardPanel_%s" visibility="%s" active="false" rectAlignment="MiddleRight" offsetXY="-30 40" width="280" height="466"
        color="#0B0F17F5" outline="#5AF0FF" outlineSize="2 2" allowDragging="true" returnToOriginalPositionWhenReleased="false">
   <VerticalLayout padding="12 12 10 10" spacing="5" childForceExpandHeight="false">
     <Text id="cpTitle_%s" fontSize="15" fontStyle="Bold" color="#5AF0FF" preferredHeight="22">-</Text>
@@ -1280,6 +1297,11 @@ function Counters.registerHotkeys()
       Counters.change(hovered, k[2], k[3], playerColor)
     end)
   end
+  addHotkey("MTG: deathtouch counter", function(playerColor, hovered)
+    if isCard(hovered) then
+      Counters.addNamed(hovered, "deathtouch", 1, playerColor)
+    end
+  end)
   addHotkey("MTG: clear counters", function(playerColor, hovered)
     Counters.clear(hovered)
   end)
@@ -1307,11 +1329,16 @@ Events.on("cardMoved", function(d)
     -- Left the battlefield: counters go away.
       -- Last known counters, for "when this dies, create a token for each +1/+1 counter on it".
       local okc, snap = pcall(Counters.get, d.card)
-      if okc and snap and (snap.plus ~= 0 or snap.minus ~= 0 or snap.loyalty ~= 0 or snap.other ~= 0) then
+      if okc and snap and (snap.plus ~= 0 or snap.minus ~= 0 or snap.loyalty ~= 0 or snap.other ~= 0 or snap.pc ~= 0 or snap.tc ~= 0) then
         Counters.lastKnown = Counters.lastKnown or {}
         local cp = {}
         for k, v in pairs(snap) do cp[k] = v end
         Counters.lastKnown[d.card.getGUID()] = cp
+        -- Named ones too (a deathtouch counter moving to The Ozolith).
+        Counters.lastNamed = Counters.lastNamed or {}
+        local nm = {}
+        for k, v in pairs(Counters.named(d.card)) do nm[k] = v end
+        Counters.lastNamed[d.card.getGUID()] = nm
       end
     if d.card.memo and d.card.memo ~= "" then
       Counters.clear(d.card)

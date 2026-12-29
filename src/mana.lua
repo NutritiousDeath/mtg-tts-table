@@ -133,7 +133,7 @@ renderTile = function(color)
   if tile == nil then
     return
   end
-  tile.clearButtons()
+  tile = Trackers.canvas(tile)
   for _, c in ipairs(CHIPS) do
     local fn = "mana_" .. color .. "_" .. c.key
     _G[fn] = function(_, playerColor, alt)

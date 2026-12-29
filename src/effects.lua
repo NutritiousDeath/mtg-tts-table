@@ -1584,6 +1584,13 @@ function Effects.parse(text, sourceName)
     if q == nil then
       -- A card name or subtype ("a forest", "an elf"): first word after the article.
       q = phrase:gsub("^up to %w+ ", ""):gsub("^an? ", ""):match("^(%a+)") or ""
+      -- "a card" (Demonic Tutor): anything. It used to look for the letter "a", which hid every sorcery.
+      if q == "a" or q == "an" or num(q) then
+        if q == "a" or q == "an" or q == "one" then
+          phrase = "any card"
+        end
+        q = ""
+      end
     end
     local bf = rest:find("onto the battlefield", 1, true) ~= nil
     local hand = rest:find("into your hand", 1, true) ~= nil
@@ -3537,10 +3544,16 @@ local function apply(it, plan, target)
           else
             how = "click a card to put it into your hand"
           end
-          LibSearch.open(seat, a.query, it.name .. " (" .. tostring(a.phrase) .. "): " .. how .. (a.where == "top" and "." or ", then CLOSE + SHUFFLE."),
+          -- "Search your library for a card" (one card): the search closes and shuffles by itself once it's taken, so no
+          -- panel is left open over the hand (Demonic Tutor: a click on it picked the new card up and played it).
+          local ph = " " .. tostring(a.phrase or "") .. " "
+          local single = a.where ~= "both" and not a.handOrYard and not ph:find(" and ", 1, true) and not ph:find(" up to ", 1, true)
+            and (ph:find("^ an? ") ~= nil or ph == " any card ")
+          LibSearch.open(seat, a.query, it.name .. " (" .. tostring(a.phrase) .. "): " .. how
+            .. ((a.where == "top" or single) and "." or ", then CLOSE + SHUFFLE."),
             (a.where == "hand" or a.where == "top" or a.where == "graveyard") and a.where or "battlefield", a.tapped,
             { typeOnly = true, mvMin = a.mvMin, mvMax = a.mvMax, anyOf = a.anyOf, reveal = a.reveal, handOrYard = a.handOrYard,
-              limit = (a.where == "top" and 1) or a.upTo or nil,
+              limit = ((a.where == "top" or single) and 1) or a.upTo or nil,
               onClose = a.discardRandom and function()
                 Wait.time(function() Actions.discardRandom(seat, 1, it.name) end, 0.6)
               end or nil })
@@ -7656,6 +7669,9 @@ local CARD_FX_KEYS = { "you may have target opponent draw a card. if you do, cop
   "exile any number of target spells" }
 function Effects.cardFxTakes(text)
   local low = tostring(text or ""):lower():gsub("’", "'")
+  if CardFixes and CardFixes.takes(low) then
+    return true
+  end
   for _, k in ipairs(CARD_FX_KEYS) do
     if low:find(k, 1, true) then
       return true
@@ -7669,6 +7685,9 @@ end
 
 function Effects.cardFx(it)
   local low = tostring(it and it.text or ""):lower():gsub("’", "'")
+  if CardFixes and CardFixes.run(it, low) then
+    return true
+  end
   for _, k in ipairs(CARD_FX_ORDER) do
     local ok, did = pcall(CARD_FX[k], it, low)
     if ok and did then
@@ -8120,6 +8139,8 @@ function Effects.misc2(seat, a, it)
       local o = i and objs[i]
       if o and not o.isDestroyed() then
         o.setLock(false)
+        GameState.data.freeCast = GameState.data.freeCast or {}
+        GameState.data.freeCast[o.getGUID()] = true
         Stack.pushCard(o, seat, { seat = seat, region = "hand" })
         printToAll("MTG > " .. seat .. " casts " .. o.getName() .. " without paying its mana cost (" .. it.name .. ").", GOOD)
       end
@@ -10155,6 +10176,18 @@ function Effects.resolveSpell(obj, controller)
   if text == "" then
     return false
   end
+  -- A trigger that works from the graveyard ("Whenever a nontoken Snake you control enters, you may return Sosuke's
+  -- Summons from your graveyard to your hand") isn't part of what the spell does (cardfixes.lua watches for it).
+  do
+    local keep = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+      local l = line:lower()
+      if not ((l:find("^whenever ") or l:find("^when ") or l:find("^at the beginning ")) and l:find("from your graveyard", 1, true)) then
+        table.insert(keep, line)
+      end
+    end
+    text = table.concat(keep, "\n")
+  end
   -- Cast with overload (stack.lua Stack.castOverload): "target" becomes "each". A "return target ..." spell
   -- keeps its words; the bounce step returns each one when it sees `overloaded`.
   local overloaded = GameState.data.overload and GameState.data.overload[obj.getGUID()]
@@ -11683,6 +11716,18 @@ function Effects.condValue(cond, seat, name)
       return Effects.controlsWord(seat, word, name)
     end
   end
+  -- The Ozolith: "if it has counters on it".
+  if cond == "~ has counters on it" and name then
+    for _, obj in ipairs(getObjectsWithTag("MTGCard")) do
+      if obj.type == "Card" and not obj.isDestroyed() and obj.getName() == name and fieldSeat(obj) == seat then
+        local c = Counters.get(obj)
+        if c.plus + c.minus + c.loyalty + c.other + c.pc + c.tc > 0 then
+          return true
+        end
+      end
+    end
+    return false
+  end
   if cond == "a player controls no creatures" then
     for _, c in ipairs(players()) do
       if creatureCount(c) == 0 then
@@ -11959,9 +12004,24 @@ function Effects.returnExiledWith(seat, a, it)
     local o = getObjectFromGUID(g)
     if o and not o.isDestroyed() and cardTypes(o)[tostring(a.type)] then
       table.insert(cards, o)
+    elseif CardFixes then
+      -- Slid into the exile pile: it's still exiled with it (Yggdrasil).
+      local e = CardFixes.find(g, "exile")
+      local tl = e and tostring(e.notes):match('"typeLine":%s*"([^"]*)"') or ""
+      if e and e.pile and tl:lower():find(tostring(a.type), 1, true) then
+        table.insert(cards, { inPile = g, getName = function() return e.name end })
+      end
     end
   end
   local function put(card)
+    if card.inPile then
+      local e = CardFixes.find(card.inPile, "exile")
+      card = e and CardFixes.take(e, seat, TableSetup.slot(seat, "battlefield", 2))
+      if not card then
+        broadcastToColor(it.name .. ": that card isn't in exile any more.", seat, INFO)
+        return
+      end
+    end
     local s = TableSetup.seat(seat)
     card.setLock(false)
     card.setRotation({ 0, s.yaw, 0 })

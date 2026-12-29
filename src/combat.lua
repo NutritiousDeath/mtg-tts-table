@@ -797,6 +797,9 @@ local function canBlock(blocker, attacker)
       return false, whyRing
     end
   end
+  if Equip and Equip.hasKeyword and Equip.hasKeyword(attacker, "unblockable") then
+    return false, "can't be blocked"
+  end
   local pro = Equip and Equip.blockedByProtection and Equip.blockedByProtection(attacker, blocker)
   if pro then
     return false, "has protection from " .. pro .. " (" .. blocker.getName() .. " is " .. pro .. ")"

@@ -141,7 +141,7 @@ function Stack.xml()
     </HorizontalLayout>
     <HorizontalLayout spacing="8" preferredHeight="32">
       <Button onClick="ui_stackResolveAll" color="#1F6F66" textColor="#E6F1FF" fontStyle="Bold"
-              tooltip="Resolve the whole stack, top first, one item at a time (others are still asked; stops on a response)">RESOLVE ALL</Button>
+              tooltip="Resolve the whole stack, top first, one item at a time (everyone is asked once; stops on a response)">RESOLVE ALL</Button>
       <Button onClick="ui_stackYield" color="#2A3346" textColor="#E6F1FF" fontStyle="Bold"
               tooltip="Pass on everything until the stack is empty (you won't be asked for responses)">YIELD</Button>
     </HorizontalLayout>
@@ -848,7 +848,7 @@ function Stack.onDrop(color, obj)
     return
   end
   Wait.time(function()
-    if obj.isDestroyed() or obj.held_by_color or obj.type ~= "Card" or indexOf(obj.getGUID()) then
+    if obj.isDestroyed() or obj.held_by_color or obj.type ~= "Card" or indexOf(obj.getGUID()) or Guard.wasUndone(obj) then
       return
     end
     local here = Zones.regionAt(obj.getPosition())
@@ -865,7 +865,8 @@ function Stack.onDrop(color, obj)
     -- been seen naming the wrong seat, which made someone else draw for a spell; in a real game the
     -- dropping player wins, and the mismatch is reported so it can be tracked down.)
     local controller = from.seat or color
-    if not GameState.solo() and TableSetup.isActive(color) and from.seat and from.seat ~= color then
+    if not GameState.solo() and TableSetup.isActive(color) and from.seat and from.seat ~= color
+        and not Guard.controls(color, from.seat) then   -- (playing someone's turn for them: it's still their spell)
       printToAll("MTG > Note: " .. color .. " cast " .. obj.getName() .. " but the table had it in " .. from.seat
         .. "'s " .. tostring(from.region) .. "; it counts as " .. color .. "'s spell. (Tell Claude if this shows up.)",
         { 1, 0.75, 0.3 })
@@ -1214,30 +1215,65 @@ function ui_stackYield(player)
   end
 end
 
--- RESOLVE ALL: resolve the top item, then the next, until the stack is empty or someone responds.
+-- RESOLVE ALL: everyone is asked ONCE about the whole stack; when they've all passed, it works down item by item
+-- without asking again. Something new on the stack (a trigger) stops it for one more round, and I HAVE A RESPONSE
+-- stops it altogether. (It used to ask every player again for every single item.)
+local agreed = {}   -- [guid] = true: everyone passed on this item
 function ui_stackResolveAll(player)
   local c = player.color
-  if not TableSetup.isActive(c) or Stack.isEmpty() or (Leave and Leave.isOut(c)) then
+  if not TableSetup.isActive(c) or #items() == 0 or (Leave and Leave.isOut(c)) then
     return
   end
   if Turns and Turns.blockedByResponse and Turns.blockedByResponse(c) then
     return
   end
+  agreed = {}
   Stack.autoResolve = c
-  broadcastToAll(c .. " resolves the whole stack (one item at a time; I HAVE A RESPONSE stops it).", INFO)
+  broadcastToAll(c .. " resolves the whole stack (everyone is asked once; I HAVE A RESPONSE stops it).", INFO)
   Stack.autoStep(true)
 end
 
--- RESOLVE ALL's loop. Every second: if nothing is being decided (a pop-up, a search, trigger order,
--- targets, a round of answers), ask to resolve the top item. It doesn't depend on the last answer's
--- callback any more, so a question that was already up when RESOLVE ALL was clicked, or a trigger that
--- landed mid-way, no longer stops it (that used to leave the stack stuck with no pop-ups at all).
+local function askWholeStack(who)
+  local list = items()
+  local names, set = {}, {}
+  for i = #list, 1, -1 do
+    set[list[i].guid] = true
+    if #names < 6 then
+      table.insert(names, list[i].name)
+    end
+  end
+  local more = #list - #names
+  lastOffered = list[#list].guid
+  local function go()
+    agreed = set
+    if #items() > 0 and set[items()[#items()].guid] then
+      Stack.resolveTop()
+    end
+  end
+  if GameState.data.started and Turns.ask then
+    Turns.ask(who, who .. " wants to resolve the WHOLE stack (" .. #list .. "): " .. table.concat(names, ", ")
+      .. (more > 0 and (" and " .. more .. " more") or "") .. ".", "RESOLVE ALL", go)
+  else
+    go()
+  end
+end
+
+-- RESOLVE ALL's loop: whenever nothing is being decided (a pop-up, a search, trigger order, targets, a round of
+-- answers), resolve the next agreed item, or ask about the stack as it is now.
 local autoToken = 0
 function Stack.autoStep(fresh)
   if fresh then
     autoToken = autoToken + 1
   end
   local token = autoToken
+  local function searching()
+    for _, c in ipairs(TableSetup.activeSeats()) do
+      if LibSearch and LibSearch.isOpen and LibSearch.isOpen(c) then
+        return true
+      end
+    end
+    return false
+  end
   local function step()
     if token ~= autoToken then
       return
@@ -1246,22 +1282,31 @@ function Stack.autoStep(fresh)
     if who == nil then
       return
     end
-    if Stack.isEmpty() or not TableSetup.isActive(who) or (Leave and Leave.isOut(who)) then
+    local list = items()
+    local top = list[#list]
+    if not TableSetup.isActive(who) or (Leave and Leave.isOut(who)) or (top == nil and Stack.isEmpty()) then
       Stack.autoResolve = nil
       Stack.offer()
       return
     end
-    local list = items()
-    local top = list[#list]
-    local busy = (Effects and Effects.busy and Effects.busy())
-      or (LibSearch and LibSearch.isOpen and LibSearch.isOpen(who))
+    local busy = top == nil or (Effects and Effects.busy and Effects.busy()) or searching()
       or (Triggers and Triggers.isOrdering and Triggers.isOrdering())
-      or (top and top.choosing and os.time() - (top.choosingAt or 0) < 30)
+      or (top.choosing and os.time() - (top.choosingAt or 0) < 5)
       or (Turns and Turns.isWaiting and Turns.isWaiting())
+      or (Turns and Turns.responder and Turns.responder() ~= nil)
     if not busy then
-      ui_stackResolve(Player[who])
+      local ok, err = pcall(function()
+        if agreed[top.guid] then
+          Stack.resolveTop()
+        else
+          askWholeStack(who)
+        end
+      end)
+      if not ok then
+        Events.noteError("RESOLVE ALL", err)
+      end
     end
-    Wait.time(step, busy and 1.0 or 1.5)
+    Wait.time(step, 1.0)
   end
   if fresh then
     step()
@@ -2012,6 +2057,37 @@ function Stack.addCardMenu(obj, full)
         text = d.oracle
       end
     end)
-    Stack.pushAbility(playerColor, obj.getName(), text, face)
+    -- One of its triggered abilities, put there by hand (the table missed it, or it's being retried): it resolves
+    -- like any trigger. The whole card's text used to go on the stack, and then nothing happened.
+    local trigs, seen = {}, {}
+    pcall(function()
+      for _, a in ipairs(Triggers.abilitiesOf(obj)) do
+        if not seen[a.text] then
+          seen[a.text] = true
+          table.insert(trigs, a.text)
+        end
+      end
+    end)
+    local seat = seatOf(obj) or playerColor
+    local function push(t)
+      if t then
+        Stack.pushAbility(seat, obj.getName(), t, face, { trigger = true, source = obj.getGUID() })
+      end
+    end
+    if #trigs == 0 then
+      Stack.pushAbility(playerColor, obj.getName(), text, face)
+    elseif #trigs == 1 then
+      push(trigs[1])
+    else
+      local rows, ch = {}, {}
+      for i, t in ipairs(trigs) do
+        if i <= 5 then
+          table.insert(rows, i .. ") " .. t:sub(1, 90))
+          table.insert(ch, { label = tostring(i), value = t })
+        end
+      end
+      table.insert(ch, { label = "CANCEL", value = false })
+      Effects.askChoice(playerColor, obj.getName() .. ": which ability?", table.concat(rows, "\n"), ch, push)
+    end
   end)
 end

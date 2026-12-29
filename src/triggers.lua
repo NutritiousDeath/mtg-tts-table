@@ -550,7 +550,9 @@ local function parseCombat(p)
       add({ kind = "blocks", equipped = true })
     end
   end
-  if plainFind(p, "whenever a modified creature you control deals combat damage to a player") then
+  if plainFind(p, "whenever a legendary creature you control deals combat damage to a player") then
+    add({ kind = "combatDamage", mine = true, legendary = true })   -- Vraska Joins Up
+  elseif plainFind(p, "whenever a modified creature you control deals combat damage to a player") then
     add({ kind = "combatDamage", mine = true, modified = true })
   elseif plainFind(p, "whenever ~ deals combat damage to a player") or plainFind(p, "whenever ~ deals combat damage to an opponent") then
     add({ kind = "combatDamage", self = true })
@@ -1052,6 +1054,7 @@ function Triggers.unrecognized(obj)
         and not low:find("is tapped for mana, its controller adds an additional", 1, true)   -- Wild Growth: mana.lua adds it
         and not low:find("when this class becomes level", 1, true)
         and not (CardWatch and CardWatch.handles and CardWatch.handles(low))
+        and not (CardFixes and CardFixes.handles(low))
         and not low:find("when the fourth plan counter is put on", 1, true) then   -- Claim the Kingdom (effects.lua planCounter)   -- said when the Class levels up (effects.lua)
       table.insert(out, para)
     end
@@ -2826,6 +2829,9 @@ function Triggers.onCombatDamage(list)
   if not enabled() or not GameState.data.started then
     return
   end
+  if CardFixes then
+    pcall(CardFixes.combatDamage, list)
+  end
   local found = {}
   for _, h in ipairs(list) do
     if not h.obj.isDestroyed() then
@@ -2861,6 +2867,9 @@ function Triggers.onCombatDamage(list)
               modOk = (cc.plus or 0) > 0 or (cc.minus or 0) > 0 or (cc.other or 0) > 0
                 or (Equip ~= nil and #Equip.attachments(h.obj) > 0)
             end
+          end
+          if t.legendary then
+            modOk = not h.obj.isDestroyed() and tostring((cardData(h.obj) or {}).typeLine or ""):find("Legendary", 1, true) ~= nil
           end
           if modOk and ours(t, h.controller, p.controller) and (t.subjects == nil or (not h.obj.isDestroyed() and matchesSubject(h.obj, t))) then
             n = n + 1
@@ -2929,6 +2938,9 @@ function Triggers.describe(obj)
 end
 
 Triggers.parse = parseTrigger
+function Triggers.isOn()
+  return enabled()
+end
 Triggers.abilitiesOf = abilitiesOf
 Triggers.parseCombat = parseCombat
 Triggers.normalize = normalize

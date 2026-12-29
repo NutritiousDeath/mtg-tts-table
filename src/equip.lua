@@ -124,6 +124,17 @@ function Equip.hostOf(att)
   return host
 end
 
+-- Still attached and in play: on a battlefield, or close beside its creature (gear fanned out past the front
+-- edge of the battlefield used to stop counting: no bonus, no triggers).
+local BESIDE = 6
+local function inPlay(att, host)
+  if onField(att) then
+    return true
+  end
+  local a, h = att.getPosition(), host.getPosition()
+  return math.abs(a.x - h.x) + math.abs(a.z - h.z) < BESIDE
+end
+
 -- Attachments on a creature: list of card objects.
 function Equip.attachments(creature)
   local out = {}
@@ -134,13 +145,26 @@ function Equip.attachments(creature)
   for aGuid, hGuid in pairs(attached()) do
     if hGuid == me then
       local a = getObjectFromGUID(aGuid)
-      if a ~= nil and not a.isDestroyed() and onField(a) then
+      if a ~= nil and not a.isDestroyed() and inPlay(a, creature) then
         table.insert(out, a)
       end
     end
   end
   table.sort(out, function(x, y) return x.getGUID() < y.getGUID() end)
   return out
+end
+
+local COLOR_KEY = { white = "W", blue = "U", black = "B", red = "R", green = "G" }
+-- Is the creature `att` sits on white / legendary / a Human...?
+function Equip.hostIs(att, what)
+  local host = Equip.hostOf(att)
+  if host == nil then
+    return false
+  end
+  if COLOR_KEY[what] then
+    return Statics ~= nil and Statics.colorsOf(host)[COLOR_KEY[what]] == true
+  end
+  return typeLine(host):lower():find(what:gsub("^an? ", ""), 1, true) ~= nil
 end
 
 -- What an attachment gives its creature: { dp, dt, kws = { haste = true }, text }.
@@ -174,7 +198,33 @@ local function modsOf(att)
         end
       end
     end
+    -- "As long as enchanted creature is white, it gets +1/+1 and has lifelink." (Steel of the Godhead and the other
+    -- hybrid Auras; "is a Human", "is legendary" too).
+    do
+      local is, rest = line:match("^as long as %a+ creature is ([%a ]-), it (.+)$")
+      if is and Equip.hostIs(att, is) then
+        local p, q = rest:match("gets? ([%+%-]%d+)/([%+%-]%d+)")
+        if p then
+          out.dp, out.dt = out.dp + tonumber(p), out.dt + tonumber(q)
+        end
+        local at = rest:find("has ", 1, true)
+        for _, kw in ipairs(at and KEYWORDS or {}) do
+          if rest:find(kw, at, true) and not out.kws[kw] then
+            out.kws[kw] = true
+            table.insert(out.list, kw)
+          end
+        end
+        if rest:find("can't be blocked", 1, true) and not rest:find("can't be blocked ", 1, true) and not out.kws.unblockable then
+          out.kws.unblockable = true
+          table.insert(out.list, "unblockable")
+        end
+      end
+    end
     if head == "equipped creature" or line:sub(1, 17) == "enchanted creatur" then
+      if line:find("can't be blocked.", 1, true) and not out.kws.unblockable then
+        out.kws.unblockable = true
+        table.insert(out.list, "unblockable")
+      end
       if not line:find("whenever", 1, true) and not line:find("when ", 1, true) then
         local p, q = line:match("gets? ([%+%-]%d+)/([%+%-]%d+)")
         if p then
@@ -351,6 +401,21 @@ function Equip.tuck(host)
   local p = host.getPosition()
   local ix, iz, yaw = topDir(host)
   local n = #list
+  -- Close to the front edge of the battlefield: the creature steps back so all of its gear stays on the mat
+  -- (past the edge, the gear counted as off the battlefield).
+  local _, seat = onField(host)
+  local function fitsAt(back)
+    local d = TUCK_STEP * n - back
+    local g, h = Zones.regionAt({ x = p.x + ix * d, y = p.y, z = p.z + iz * d }), Zones.regionAt({ x = p.x - ix * back, y = p.y, z = p.z - iz * back })
+    return ON_FIELD[g.region] and g.seat == seat and ON_FIELD[h.region] and h.seat == seat
+  end
+  local back = 0
+  while seat and back < 5 and not fitsAt(back) do
+    back = back + 0.2
+  end
+  if back > 0 and back < 5 then
+    p = { x = p.x - ix * back, y = p.y, z = p.z - iz * back }
+  end
   for i, a in ipairs(list) do
     if a.held_by_color == nil then
       a.setLock(false)
@@ -378,9 +443,12 @@ function Equip.attach(att, host, byColor, quiet)
   if old then
     local oldHost = getObjectFromGUID(old)
     refresh(oldHost)
+    if oldHost then Counters.checkDeath(oldHost) end
   end
   refresh(att)
   refresh(host)
+  -- Skullclamp on a 1/1: it has 0 toughness now, so it dies.
+  Counters.checkDeath(host)
   if Counters and Counters.refreshMenu then Counters.refreshMenu(att) end
   Events.emit("attached", { attachment = att, host = host })
 end
@@ -396,6 +464,7 @@ function Equip.detach(att, why)
     end
     refresh(host)
     refresh(att)
+    if host then Counters.checkDeath(host) end
     if Counters and Counters.refreshMenu then Counters.refreshMenu(att) end
   end
 end

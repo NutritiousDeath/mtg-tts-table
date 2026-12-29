@@ -142,7 +142,7 @@ local function renderStrip(color)
   if tile == nil then
     return
   end
-  tile.clearButtons()
+  tile = Trackers.canvas(tile)
   local d, t = GameState.data, turn()
   -- A player who has left the game: their strip just says so (leave.lua).
   if Leave and Leave.isOut(color) then
@@ -646,7 +646,10 @@ local function startAfkTimer(who)
       Turns.respond(who, false)
       return
     end
-    UI.setValue("respondTimer_" .. who, "Passes by itself in " .. left .. "s")
+    -- Every second only for the last ten (each one goes to every player).
+    if left <= 10 or left % 5 == 0 then
+      UI.setValue("respondTimer_" .. who, "Passes by itself in " .. left .. "s")
+    end
     left = left - 1
     Wait.time(tick, 1)
   end

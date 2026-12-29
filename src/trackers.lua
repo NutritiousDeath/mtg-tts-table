@@ -659,6 +659,68 @@ local function handler(name, fn)
 end
 function trk_noop() end
 
+-- Drawing a tile. Taking every button off and putting them all back (a life total is over 40 buttons, a turn strip
+-- about 20, four of each) went to every player each time anything changed, which is what made big games lag.
+-- Now the buttons are only collected; a frame later just the ones that changed are sent.
+local drawing = {}    -- [guid] = { tile, specs } waiting to be sent
+local drawn = {}      -- [guid] = { signature per button }
+local function specSig(b)
+  local function v(t)
+    if type(t) ~= "table" then
+      return tostring(t)
+    end
+    return tostring(t[1] or t.x or t.r) .. "," .. tostring(t[2] or t.y or t.g) .. "," .. tostring(t[3] or t.z or t.b) .. "," .. tostring(t[4] or t.a)
+  end
+  return table.concat({ tostring(b.click_function), tostring(b.label), tostring(b.tooltip), v(b.position), v(b.scale), tostring(b.width),
+    tostring(b.height), tostring(b.font_size), v(b.font_color), v(b.color), v(b.hover_color), v(b.press_color) }, "|")
+end
+
+local function sendTile(guid)
+  local d = drawing[guid]
+  drawing[guid] = nil
+  if d == nil or d.tile.isDestroyed() then
+    return
+  end
+  local sigs = {}
+  for i, b in ipairs(d.specs) do
+    sigs[i] = specSig(b)
+  end
+  local have = d.tile.getButtons()
+  local old = drawn[guid]
+  if old and #old == #sigs and have and #have == #sigs then
+    for i, b in ipairs(d.specs) do
+      if old[i] ~= sigs[i] then
+        b.index = i - 1
+        d.tile.editButton(b)
+      end
+    end
+  else
+    d.tile.clearButtons()
+    for _, b in ipairs(d.specs) do
+      d.tile.createButton(b)
+    end
+  end
+  drawn[guid] = sigs
+end
+
+function Trackers.canvas(tile)
+  local guid = tile.getGUID()
+  local waiting = drawing[guid] ~= nil
+  local specs = {}
+  drawing[guid] = { tile = tile, specs = specs }
+  if not waiting then
+    Wait.frames(function()
+      local ok, err = pcall(sendTile, guid)
+      if not ok then
+        drawn[guid] = nil
+        Events.noteError("drawing a tile", err)
+      end
+    end, 1)
+  end
+  return setmetatable({ createButton = function(b) table.insert(specs, b) return true end },
+    { __index = function(_, k) return tile[k] end })
+end
+
 -- A button at a spot in table units on the tile (x right, z toward player).
 -- Positions and sizes are corrected for the tile's scale, so sizes mean the
 -- same as on an unscaled object.
@@ -702,7 +764,7 @@ function Trackers.render(color)
   if tile == nil or p == nil then
     return
   end
-  tile.clearButtons()
+  tile = Trackers.canvas(tile)
   local tint = SEAT_TINT[color] or INK
   local key = "trk_" .. color .. "_"
 
@@ -893,7 +955,7 @@ function Trackers.renderTax(color, slot)
   if tile == nil or p == nil then
     return
   end
-  tile.clearButtons()
+  tile = Trackers.canvas(tile)
   local tax = taxOf(p)[slot]
   local role = (p.commanderRoles and p.commanderRoles[slot]) or (slot == 1 and "COMMANDER" or "PARTNER")
   local name = p.commanderNames[slot] or (slot == 1 and "your commander" or "your partner / background")

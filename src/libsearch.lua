@@ -656,8 +656,9 @@ local function take(color, slot, toBattlefield, tapped, toTop, toYard)
       .. " from their " .. fromWhere .. ".", INFO)
   else
     local hand = Player[color].getHandTransform()
+    local card = nil
     if lib.type == "Deck" then
-      local card = lib.takeObject({ index = index, position = hand.position, rotation = { 0, s.yaw, 0 }, smooth = true })
+      card = lib.takeObject({ index = index, position = hand.position, rotation = { 0, s.yaw, 0 }, smooth = true })
       name = card and card.getName() or name
       local onTakeH = LibSearch.onTakeCb and LibSearch.onTakeCb[color]
       if card and onTakeH then
@@ -686,6 +687,19 @@ local function take(color, slot, toBattlefield, tapped, toTop, toYard)
       if onTakeH then
         pcall(onTakeH, lib)
       end
+    end
+    -- Did it really land in the hand? If it stopped short (bumped, caught on the way), put it there.
+    local moved = card or lib
+    for _, t in ipairs({ 1.6, 3 }) do
+      Wait.time(function()
+        if moved.isDestroyed() or moved.held_by_color ~= nil or (Stack and Stack.has(moved.getGUID())) then
+          return
+        end
+        local loc = Zones.locationOf(moved)
+        if Zones.handOwner(moved) == nil and not (loc and loc.region == "hand") then
+          moved.setPosition(hand.position)
+        end
+      end, t)
     end
     if fromWhere == "graveyard" then
       printToAll("MTG > " .. color .. " returned " .. name .. " from their graveyard to their hand.", INFO)

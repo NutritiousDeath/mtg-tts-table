@@ -52,7 +52,7 @@ local CHAPTERS = {
       .. "- Right-click a card for its abilities, counters, equip, and more.\n"
       .. "- Rotate (Q/E) to tap and untap.\n\n"
       .. "<b>The stack</b> (middle of the table)\n\n"
-      .. "- " .. G .. "RESOLVE" .. E .. " asks everyone again for the top item. " .. G .. "RESOLVE ALL" .. E .. " works down the whole stack.\n"
+      .. "- " .. G .. "RESOLVE" .. E .. " asks everyone again for the top item. " .. G .. "RESOLVE ALL" .. E .. " asks everyone once, then works down the whole stack.\n"
       .. "- " .. G .. "YIELD" .. E .. ": you pass on everything until the stack is empty.\n"
       .. "- " .. G .. "COUNTER" .. E .. " counters the top item by hand.",
     "<b>Decks and games</b>\n\n"

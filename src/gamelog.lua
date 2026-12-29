@@ -334,10 +334,11 @@ function GameLog.setup()
       GameLog.snapshot("start of " .. tostring(d.seat) .. "'s turn")
     end
   end)
-  -- Save to the notebook about once a minute when something changed.
+  -- Save to the notebook every five minutes when something changed. The whole log goes to every player each time (a long
+  -- game's is a few hundred KB), so once a minute was a regular hitch. Bug reports read the live log, not the notebook.
   Wait.time(function()
     if dirty then
       GameLog.write()
     end
-  end, 60, -1)
+  end, 300, -1)
 end

@@ -507,6 +507,25 @@ local function spawnSurface(state)
   })
 end
 
+-- Take the play surface and the frame away and make new ones (flip.lua, after a flip).
+function TableSetup.respawnTable()
+  local state = GameState.data.table
+  for _, tag in ipairs({ "PlaySurface", "TableFrame" }) do
+    for _, obj in ipairs(getObjectsWithTag(tag)) do
+      obj.destruct()
+    end
+  end
+  for _, key in ipairs({ "surface", "frame" }) do
+    local o = state[key] and getObjectFromGUID(state[key])
+    if o and not o.isDestroyed() then
+      o.destruct()
+    end
+    state[key] = nil
+  end
+  spawnSurface(state)
+  TableSetup.ensureFrame()
+end
+
 -- Resize the play surface to the layout (the 2HG table is wider).
 function TableSetup.fitSurface()
   local state = GameState.data.table or {}

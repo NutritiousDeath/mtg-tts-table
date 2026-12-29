@@ -1130,7 +1130,7 @@ local function renderTile(color, a)
   if tile == nil then
     return
   end
-  tile.clearButtons()
+  tile = Trackers.canvas(tile)
   local fn = "act_" .. color .. "_" .. a.name
   _G[fn] = function(obj, playerColor, alt)
     if not mine(color, playerColor) then
@@ -1197,7 +1197,7 @@ local function renderConsole(color)
   if tile == nil then
     return
   end
-  tile.clearButtons()
+  tile = Trackers.canvas(tile)
   for i, c in ipairs(CONSOLE) do
     local fn = "console_" .. c.key
     _G[fn] = function(obj, playerColor)

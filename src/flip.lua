@@ -156,6 +156,8 @@ local FLIES = { Card = true, Deck = true, Dice = true, Tile = true, Token = true
   Generic = true, Coin = true, Block = true }
 
 local runChaos   -- defined below
+local flipLog    -- defined below
+local flipNo = 0
 
 -- Seconds everything lies scattered on the cathedral floor before it all glides home.
 local LAND = 10   -- seconds everything stays thrown before it glides home
@@ -209,9 +211,19 @@ function Flip.chaos(color)
     Flip.chaosOn = false
     print("MTG > Table flip hit a snag: " .. tostring(err))
   end
-  -- Never leave the table stuck in flip mode.
-  Wait.time(function() Flip.chaosOn = false end, 20)
-  Wait.time(function() pcall(Flip.fixTable); pcall(function() Zones.drawIcons() end) end, 16)
+  -- Never leave the table stuck in flip mode: if the way home stopped partway, put everything back from the
+  -- positions recorded before the flip and rebuild the room.
+  flipNo = flipNo + 1
+  local mine = flipNo
+  Wait.time(function()
+    if mine ~= flipNo or not (Flip.chaosOn or (GameState.data and GameState.data.flipHome)) then
+      return
+    end
+    flipLog("the flip didn't finish by itself: putting everything back")
+    Flip.chaosOn = false
+    pcall(Flip.recover)
+    Flip.freshTable(function() pcall(Flip.rebuildRoom) end)
+  end, 28)
 end
 
 -- Does o go flying in a flip (and so get put back after one)? inHand / skip: GUID sets to leave alone.
@@ -236,10 +248,45 @@ local function plain(v)
   return { x = v.x or v[1] or 0, y = v.y or v[2] or 0, z = v.z or v[3] or 0 }
 end
 
-local function flipLog(msg)
+flipLog = function(msg)
   if GameLog and GameLog.add then
     pcall(GameLog.add, "FLIP", msg)
   end
+end
+
+local function gone(o)
+  local ok, dead = pcall(function() return o == nil or o.isDestroyed() end)
+  return not ok or dead
+end
+
+-- Put every piece where it was. A piece that fell out of the world and was removed comes back from the copy taken
+-- before the flip. onlyOff = true: just the ones that aren't there yet. Returns how many it (re)placed.
+local function placeAll(list, onlyOff)
+  local n = 0
+  for _, e in ipairs(list) do
+    pcall(function()
+      if gone(e.obj) then
+        if e.data and not e.respawned then
+          e.respawned = true
+          e.obj = spawnObjectData({ data = e.data, position = e.pos, rotation = e.rot })
+          e.obj.setLock(true)
+          n = n + 1
+        end
+        return
+      end
+      local p = e.obj.getPosition()
+      if onlyOff and math.abs(p.x - e.pos.x) + math.abs(p.y - e.pos.y) + math.abs(p.z - e.pos.z) < 0.6 then
+        return
+      end
+      e.obj.setVelocity({ 0, 0, 0 })
+      e.obj.setAngularVelocity({ 0, 0, 0 })
+      e.obj.setLock(true)
+      e.obj.setPosition(e.pos)
+      e.obj.setRotation(e.rot)
+      n = n + 1
+    end)
+  end
+  return n
 end
 
 runChaos = function(color)
@@ -258,7 +305,8 @@ runChaos = function(color)
   for _, o in ipairs(getObjects()) do
     local ok, take = pcall(Flip.flies, o, inHand, skip)
     if ok and take then
-      table.insert(list, { obj = o, pos = o.getPosition(), rot = o.getRotation(), locked = o.getLock() })
+      local okd, dd = pcall(function() return o.getData() end)
+      table.insert(list, { obj = o, pos = o.getPosition(), rot = o.getRotation(), locked = o.getLock(), data = okd and dd or nil })
     end
   end
   Flip.chaosOn = true
@@ -306,61 +354,76 @@ runChaos = function(color)
       end)
     end
   end, 0.15)
-  -- A few seconds later: everything glides home, locked on the way so nothing bumps anything.
+  -- A few seconds later: everything goes home, locked on the way so nothing bumps anything. The glide is only for
+  -- looks: since TTS 2.0 a smooth move on a locked piece can't be relied on (the table stayed on the floor), so a
+  -- moment later everything is placed directly, and looked at again until it really is where it belongs.
+  local function glide(o, pos, rot)
+    o.setVelocity({ 0, 0, 0 })
+    o.setAngularVelocity({ 0, 0, 0 })
+    o.setLock(true)
+    o.setPositionSmooth(pos, false, false)
+    o.setRotationSmooth(rot, false, false)
+  end
+  local function stage(name, fn)
+    local ok, err = pcall(fn)
+    if not ok then
+      flipLog(name .. ": " .. tostring(err))
+      Events.noteError("table flip (" .. name .. ")", err)
+    end
+  end
   Wait.time(function()
-    -- The table glides home first.
     for _, e in ipairs(pieces) do
-      pcall(function()
-        local o = e.obj
-        o.setVelocity({ 0, 0, 0 })
-        o.setAngularVelocity({ 0, 0, 0 })
-        o.setLock(true)
-        o.setPositionSmooth(e.pos, false, false)
-        o.setRotationSmooth(e.rot, false, false)
-      end)
+      pcall(glide, e.obj, e.pos, e.rot)
     end
   end, LAND - 0.5)
   Wait.time(function()
     for _, e in ipairs(list) do
-      pcall(function()
-        local o = e.obj
-        if not o.isDestroyed() then
-          o.setVelocity({ 0, 0, 0 })
-          o.setAngularVelocity({ 0, 0, 0 })
-          o.setLock(true)
-          o.setPositionSmooth({ e.pos.x, e.pos.y + 0.05, e.pos.z }, false, false)
-          o.setRotationSmooth(e.rot, false, false)
-        end
-      end)
+      if not gone(e.obj) then
+        pcall(glide, e.obj, { e.pos.x, e.pos.y + 0.05, e.pos.z }, e.rot)
+      end
     end
-    Wait.time(function()
-      if unpaint then
-        unpaint()
-      end
-      pcall(Flip.fixTable)
-      -- Everything is still locked here: swap in a fresh table, then let the pieces go on it.
-      Flip.freshTable(function()
-      pcall(function() Zones.drawIcons() end)
-      for _, e in ipairs(list) do
-        pcall(function()
-          local o = e.obj
-          if not o.isDestroyed() then
-            o.setPosition(e.pos)
-            o.setRotation(e.rot)
-            o.setLock(e.locked == true)
-          end
-        end)
-      end
-      if GameState.data then
-        GameState.data.flipHome = nil
-      end
-      flipLog("flip finished: " .. #list .. " pieces put back")
-      Wait.time(function()
-        Flip.chaosOn = false
-      end, 0.5)
-      end)
-    end, 2.2)
   end, LAND)
+  Wait.time(function()
+    stage("unpaint", function() if unpaint then unpaint() end end)
+    Flip.freshTable(function()
+      stage("mats", function() Zones.drawIcons() end)
+      local back = placeAll(list)
+      -- Look again a few times while everything is still locked, then let go.
+      local tries = 0
+      local function check()
+        tries = tries + 1
+        local off = placeAll(list, true)
+        if off > 0 and tries < 6 then
+          Wait.time(check, 0.5)
+          return
+        end
+        for _, e in ipairs(list) do
+          pcall(function()
+            if not gone(e.obj) then
+              e.obj.setLock(e.locked == true)
+            end
+          end)
+        end
+        if GameState.data then
+          GameState.data.flipHome = nil
+        end
+        flipLog("flip finished: " .. back .. " pieces put back" .. (off > 0 and (", " .. off .. " still out of place") or ""))
+        Wait.time(function()
+          Flip.chaosOn = false
+        end, 0.5)
+      end
+      Wait.time(check, 0.4)
+    end)
+  end, LAND + 1.4)
+end
+
+local function surfaceThickness(surf)
+  local h
+  pcall(function() h = surf.getBoundsNormalized().size.y end)
+  if type(h) ~= "number" or h <= 0.01 or h > 5 then
+    h = surf.getScale().y
+  end
+  return h
 end
 
 -- Put the play surface and the stone frame back exactly in place (an older flip could leave them moved
@@ -371,10 +434,9 @@ function Flip.fixTable()
   if surf and not surf.isDestroyed() then
     surf.setLock(true)
     surf.setRotation({ 0, 0, 0 })
-    local b = surf.getBounds()
-    local top = b.center.y + b.size.y / 2
-    local p = surf.getPosition()
-    surf.setPosition({ 0, p.y + (TableSetup.SURFACE_TOP - top), 0 })
+    -- Its height from its thickness alone: the measured box can still be the tumbled one right after turning it
+    -- upright, which put the table at the wrong height.
+    surf.setPosition({ 0, TableSetup.SURFACE_TOP - surfaceThickness(surf) / 2, 0 })
   end
   local frame = st.frame and getObjectFromGUID(st.frame)
   if frame and not frame.isDestroyed() then
@@ -403,23 +465,29 @@ function Flip.freshTable(onDone)
       end)
     end
   end
-  for _, key in ipairs({ "surface", "frame" }) do
-    local o = st[key] and getObjectFromGUID(st[key])
-    if o and not o.isDestroyed() then
-      pcall(function()
-        o.setVelocity({ 0, 0, 0 })
-        o.setAngularVelocity({ 0, 0, 0 })
-        o.setLock(true)
-        local n = o.reload()
-        if n and n.getGUID then
-          st[key] = n.getGUID()
-        end
-      end)
-    end
-  end
+  -- New ones made from scratch, like on a first load. (This used reload(); since TTS 2.0 that can leave the table
+  -- missing, because the game now holds back scripts that respawn objects.)
+  pcall(function() TableSetup.respawnTable() end)
   flipLog("table respawned (fresh collider), " .. #frozen .. " loose pieces held still meanwhile")
-  Wait.time(function()
+  local tries = 0
+  local function ready()
+    tries = tries + 1
+    local surf = st.surface and getObjectFromGUID(st.surface)
+    if (surf == nil or surf.isDestroyed()) and tries < 12 then
+      if tries == 6 then
+        pcall(function() TableSetup.respawnTable() end)
+      end
+      Wait.time(ready, 0.5)
+      return
+    end
     pcall(Flip.fixTable)
+    -- Straight on to putting the pieces back; whatever was only frozen is let go once they're on the table.
+    if onDone then
+      local ok, err = pcall(onDone)
+      if not ok then
+        Events.noteError("table flip", err)
+      end
+    end
     for _, o in ipairs(frozen) do
       pcall(function()
         if not o.isDestroyed() then
@@ -428,10 +496,8 @@ function Flip.freshTable(onDone)
         end
       end)
     end
-    if onDone then
-      pcall(onDone)
-    end
-  end, 1.5)
+  end
+  Wait.time(ready, 1)
 end
 
 -- A flip that never finished (saved, or Save and Play, while the pieces were in the air): put every
@@ -594,8 +660,12 @@ local DOWN_FOR = 10
 -- place or tipped. Small differences (a measuring wobble) don't count, so nothing is moved while people play.
 local function knocked()
   local st = GameState.data and GameState.data.table or {}
-  for _, g in ipairs({ st.surface, st.frame }) do
-    local o = g and getObjectFromGUID(g)
+  for _, g in ipairs({ st.surface or false, st.frame or false }) do
+    local o = g and getObjectFromGUID(g) or nil
+    -- Gone altogether (fell out of the world): that counts as knocked over too.
+    if g and (o == nil or o.isDestroyed()) then
+      return true
+    end
     if o and not o.isDestroyed() then
       local p, r = o.getPosition(), o.getRotation()
       local function tilt(a)
@@ -606,6 +676,9 @@ local function knocked()
         return true
       end
       if g == st.frame and math.abs(p.y) > 1 then
+        return true
+      end
+      if g == st.surface and math.abs(p.y + surfaceThickness(o) / 2 - TableSetup.SURFACE_TOP) > 1 then
         return true
       end
     end

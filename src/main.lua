@@ -46,6 +46,7 @@
     !triggers audit      list trigger text on the battlefield the table can't watch for
     !triggers forge off / on   read triggers from rules text only / prefer Forge's card data
     !effects forge off / on    read effects from rules text only / use Forge's card data too
+    !hand                hand protection: !hand allow <Color>, !hand lock, !hand off / on (host)
     !solo on / off       solo test mode: one person plays every seat
     !attraction  open an Attraction (top of your Attraction deck)
     !visit       roll to visit your Attractions now
@@ -118,6 +119,8 @@ require("src/saga")
 require("src/leave")
 require("src/rulebook")
 require("src/bugreport")
+require("src/guard")
+require("src/cardfixes")
 Pile.install()
 
 local SAMPLE_DECK = [[
@@ -138,10 +141,11 @@ Sideboard
 ]]
 
 -- Bump this whenever the scripts change, so it's obvious which version TTS runs.
-SCRIPT_VERSION = "3.03 (TTS 2.0: MOVE tab on text-box panels; they no longer drag while typing or pasting; import box takes text)"
+SCRIPT_VERSION = "3.04 (locked hands, RESOLVE ALL asks once, table flip comes back, less lag, deathtouch counters, 7 card fixes)"
 
 function onLoad(saved)
   GameLog.setup()
+  Guard.install()
   print("MTG > Scripts loaded: version " .. SCRIPT_VERSION)
   local restored = GameState.restore(saved)
   if restored then
@@ -293,12 +297,18 @@ end
 
 -- Card movement tracking (zones.lua).
 function onObjectPickUp(color, obj)
+  if Guard.onPickUp(color, obj) then
+    return   -- out of someone else's hand: it goes back when let go (guard.lua)
+  end
   Stack.onPickUp(color, obj)
   Zones.onPickUp(color, obj)
   if Pile then Pile.onPickUp(color, obj) end
 end
 
 function onObjectDrop(color, obj)
+  if Guard.onDrop(color, obj) then
+    return
+  end
   Stack.onDrop(color, obj)
   Zones.onDrop(color, obj)
   Equip.onDrop(color, obj)
@@ -434,6 +444,9 @@ function onChat(message, sender)
     return false
   end
   if Planechase and Planechase.chat(message, sender and sender.color) then
+    return false
+  end
+  if Guard.chat(message, sender) then
     return false
   end
 
